@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Warranty Pre-Analysis"
+version = "1.0.0"
+id = "artifacts/warranty-app"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18982
+
+[services.development]
+run = "pnpm --filter @workspace/warranty-app run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/warranty-app", "run", "build" ]
+publicDir = "artifacts/warranty-app/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18982"
+BASE_PATH = "/"

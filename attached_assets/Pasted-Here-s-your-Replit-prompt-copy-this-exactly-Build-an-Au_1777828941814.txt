@@ -1,0 +1,145 @@
+Here's your Replit prompt — copy this exactly:
+
+---
+
+**Build an Automotive Warranty Pre-Analysis AI Web Application.**
+
+**Tech Stack:** Python (FastAPI backend), React (frontend), PostgreSQL (database), Anthropic Claude API (claude-sonnet-4-6) for AI analysis, python-pptx for PPT parsing and generation.
+
+---
+
+**PROJECT OVERVIEW**
+
+Dealers upload a Pre-Escalation PPT containing defect photos, DTC codes, and observations. The system automatically analyzes it using AI and generates a structured Pre-Analysis PPT in the company template. No manual QA effort required.
+
+---
+
+**FOLDER STRUCTURE**
+
+```
+/backend
+  main.py          — FastAPI app, all routes
+  parser.py        — PPT text + image extractor
+  ai_engine.py     — Claude API call + prompt builder
+  generator.py     — Output PPT builder (python-pptx)
+  models.py        — DB models (SQLAlchemy)
+  database.py      — PostgreSQL connection
+/frontend
+  /src
+    App.jsx
+    /pages
+      Upload.jsx        — Dealer upload page
+      Dashboard.jsx     — Case list view
+      CaseDetail.jsx    — Full analysis view per case
+    /components
+      ConfidenceBadge.jsx
+      RiskTable.jsx
+      SlidePreview.jsx
+.env                — API keys, DB URL
+```
+
+---
+
+**BACKEND — FastAPI**
+
+Build these API routes:
+
+`POST /upload` — Accept dealer PPT file upload. Extract all text slide by slide using python-pptx. Extract all embedded images as base64. Store raw data in PostgreSQL with a unique Case ID. Return Case ID to frontend.
+
+`POST /analyze/{case_id}` — Retrieve extracted PPT data from DB. Build the AI prompt (see AI Engine below). Call Claude API. Parse structured JSON response. Store analysis results in DB. Return full analysis JSON.
+
+`GET /cases` — Return list of all cases with VIN, dealer name, date, warranty decision, confidence score.
+
+`GET /case/{case_id}` — Return full analysis for one case including all 12 sections.
+
+`GET /download/{case_id}` — Generate and return the output Pre-Analysis PPT file using python-pptx.
+
+---
+
+**PPT PARSER (parser.py)**
+
+Use python-pptx to extract:
+- Slide 1: VIN, report date, KM, delivery date, dealer name, location, registration, customer verbatim, DTC codes
+- All slides: embedded images converted to base64 PNG
+- All slides: text content per slide
+- Detect batch codes using regex on slide text
+
+Return a structured dict: `{vin, dealer, date, km, dtc_codes, verbatim, images[], slide_texts[]}`
+
+---
+
+**AI ENGINE (ai_engine.py)**
+
+Send this system prompt to Claude with the extracted PPT data as user content:
+
+*"You are an automotive warranty QA engineer. Analyze the provided dealer escalation data and return a JSON object with exactly these keys: issue\_description, failure\_phenomena, fta\_tree, fishbone, five\_whys, suspected\_components, risk\_assessment, fmea\_scores, solutions, warranty\_decision, confidence\_level, warranty\_score, conclusion, report\_summary.*
+
+*Rules: Base analysis strictly on provided inputs only. Never assume missing data. If data is insufficient return insufficient\_data: true and list what is missing. For fmea\_scores return array of objects each with component, failure\_mode, severity, occurrence, detection, rpn, category. For warranty\_decision return one of: Valid, Not Valid, Requires Inspection. For confidence\_level return integer 0–100. If confidence is below 60 override warranty\_decision to Requires Inspection. For fta\_tree return nested object with top\_event, intermediate\_causes array, root\_causes array. For fishbone return object with keys material, method, machine, man, environment, measurement each containing array of cause strings. For five\_whys return array of why chains, each chain is array of 5 strings. Return only valid JSON, no extra text."*
+
+Pass image base64 strings as vision content blocks alongside text.
+
+---
+
+**OUTPUT PPT GENERATOR (generator.py)**
+
+Build a 12-slide PPT using python-pptx from the AI JSON response:
+
+- Slide 1: Cover — VIN, Case ID, dealer, date, confidence badge, warranty score
+- Slide 2: Customer complaint + dealer observation + DTC codes
+- Slide 3: Failure part photos grid (imported from dealer PPT images)
+- Slide 4: Issue description + failure phenomena + failure pattern classification
+- Slide 5: FTA tree — rendered as labeled text hierarchy with indentation
+- Slide 6: Fishbone — 6-branch table (Material, Method, Machine, Man, Environment, Measurement)
+- Slide 7: 5 Why chains — one chain per probable root cause
+- Slide 8: Suspected components + cross-system risk propagation table
+- Slide 9: FMEA risk scoring table (S × O × D = RPN, color-coded: green/amber/red)
+- Slide 10: Solutions table — Immediate Fix, Root Cause Fix, Preventive Action with responsibility column
+- Slide 11: Warranty decision — verdict badge, confidence %, warranty likelihood score, justification paragraph
+- Slide 12: Final summary — all key fields in one clean submission-ready layout
+
+Color code RPN cells: RPN < 100 green, 100–200 amber, > 200 red. Add red escalation banner on cover if any RPN > 200 or confidence < 60%.
+
+---
+
+**DATABASE — PostgreSQL**
+
+Three tables:
+
+`cases` — id, vin, dealer\_name, location, report\_date, km, registration, created\_at, status
+
+`extractions` — case\_id, raw\_slide\_text (JSON), images\_count, dtc\_codes, verbatim, batch\_code
+
+`analyses` — case\_id, ai\_response (JSON), warranty\_decision, confidence\_level, warranty\_score, generated\_at
+
+---
+
+**FRONTEND — React**
+
+Three pages:
+
+**Upload page:** Drag-and-drop PPT upload. Show upload progress. On success show Case ID and "Run Analysis" button. On analysis complete show confidence score badge and warranty decision label. Show download button for output PPT.
+
+**Dashboard page:** Table of all cases. Columns: Case ID, VIN, Dealer, Date, Decision (color badge), Confidence %, Score. Click any row to open Case Detail.
+
+**Case Detail page:** Show all 12 analysis sections as expandable accordion panels. Show FMEA table with colored RPN cells. Show warranty decision prominently at top with confidence meter. Show download button.
+
+---
+
+**ENV VARIABLES NEEDED**
+
+```
+ANTHROPIC_API_KEY=
+DATABASE_URL=
+```
+
+---
+
+**KEY RULES FOR IMPLEMENTATION**
+
+- If Claude returns `insufficient_data: true` show a clarification UI listing missing fields — do not generate PPT
+- All analysis must be per-case isolated — never mix data between cases
+- Store raw AI JSON in DB so PPT can be regenerated without re-calling Claude
+- Handle PPT parsing errors gracefully — show which slide failed and why
+- The download endpoint must stream the PPT file directly, not save to disk
+
+---

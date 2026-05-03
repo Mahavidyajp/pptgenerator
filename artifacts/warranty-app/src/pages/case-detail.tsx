@@ -1,0 +1,419 @@
+import { useGetCase, getGetCaseQueryKey } from "@workspace/api-client-react";
+import { useParams } from "wouter";
+import { Layout } from "@/components/layout";
+import { DecisionBadge, ConfidenceMeter } from "@/components/shared";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ShieldAlert, Download, FileText, AlertTriangle, ArrowLeft } from "lucide-react";
+import { Link } from "wouter";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { format } from "date-fns";
+
+export default function CaseDetail() {
+  const { id } = useParams<{ id: string }>();
+  const { data: caseDetail, isLoading, error } = useGetCase(id || "", { 
+    query: { enabled: !!id, queryKey: getGetCaseQueryKey(id || "") } 
+  });
+
+  const handleDownload = () => {
+    if (id) {
+      window.open(`/api/download/\${id}`, '_blank');
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <Layout>
+        <div className="space-y-6">
+          <Skeleton className="h-12 w-1/3" />
+          <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      </Layout>
+    );
+  }
+
+  if (error || !caseDetail) {
+    return (
+      <Layout>
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>Error</AlertTitle>
+          <AlertDescription>Failed to load case details. The case might not exist.</AlertDescription>
+        </Alert>
+      </Layout>
+    );
+  }
+
+  const analysis = caseDetail.analysis;
+  
+  // Determine if we need to show escalation warning
+  const hasHighRiskRPN = analysis?.fmea_scores?.some((score) => score.rpn > 200);
+  const hasLowConfidence = analysis?.confidence_level !== undefined && analysis.confidence_level < 60;
+  const showEscalationWarning = hasHighRiskRPN || hasLowConfidence;
+
+  return (
+    <Layout>
+      <div className="flex flex-col gap-6 pb-12">
+        <div className="flex items-center gap-4">
+          <Link href="/dashboard">
+            <Button variant="ghost" size="icon" className="h-8 w-8" data-testid="btn-back">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+          </Link>
+          <h1 className="text-2xl font-bold tracking-tight font-mono">CASE: {caseDetail.case_id}</h1>
+          <div className="ml-auto">
+             <Button onClick={handleDownload} variant="outline" data-testid="btn-download-detail">
+               <Download className="w-4 h-4 mr-2" />
+               Download PPT
+             </Button>
+          </div>
+        </div>
+
+        {showEscalationWarning && (
+          <Alert variant="destructive" className="bg-destructive/10 border-destructive/30 text-destructive">
+            <ShieldAlert className="h-5 w-5" />
+            <AlertTitle className="font-semibold text-base">Escalation Required</AlertTitle>
+            <AlertDescription className="mt-1">
+              {hasHighRiskRPN && "Critical risk identified (RPN > 200). "}
+              {hasLowConfidence && "AI analysis confidence is below threshold (< 60%). "}
+              Manual engineering review is mandatory.
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="col-span-2 bg-card border rounded-lg p-6 shadow-sm">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+              <div>
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">VIN</div>
+                <div className="font-mono text-sm">{caseDetail.vin || '—'}</div>
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Dealer</div>
+                <div className="text-sm font-medium">{caseDetail.dealer_name || '—'}</div>
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Date</div>
+                <div className="text-sm">{caseDetail.report_date ? format(new Date(caseDetail.report_date), 'MMM d, yyyy') : '—'}</div>
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Mileage</div>
+                <div className="text-sm">{caseDetail.km || '—'}</div>
+              </div>
+            </div>
+          </div>
+          <div className="bg-card border rounded-lg p-6 shadow-sm flex flex-col justify-center">
+             <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Decision Overview</div>
+             <div className="flex items-center justify-between mb-4">
+                <DecisionBadge decision={caseDetail.status === 'Analyzed' ? analysis?.warranty_decision : 'Pending'} />
+             </div>
+             {analysis && (
+               <ConfidenceMeter confidence={analysis.confidence_level} />
+             )}
+          </div>
+        </div>
+
+        {!analysis && caseDetail.status !== 'Analyzed' ? (
+          <div className="border rounded-lg p-12 text-center bg-muted/20">
+            <h3 className="font-semibold text-lg mb-2">Analysis Pending</h3>
+            <p className="text-muted-foreground mb-6">This case has not been analyzed by the AI engine yet.</p>
+            <Link href="/upload">
+              <Button>Go to Upload / Run Analysis</Button>
+            </Link>
+          </div>
+        ) : analysis?.insufficient_data ? (
+          <div className="border border-amber-200 bg-amber-50 rounded-lg p-8 dark:bg-amber-900/10 dark:border-amber-900/50">
+             <div className="flex items-center gap-3 text-amber-700 dark:text-amber-500 mb-4">
+                <AlertTriangle className="w-6 h-6" />
+                <h3 className="text-lg font-semibold">Insufficient Data for Analysis</h3>
+             </div>
+             <p className="text-amber-800/80 dark:text-amber-200/80 mb-4">
+               The provided dealer report does not contain enough information to generate a complete warranty pre-analysis.
+             </p>
+             {analysis.missing_fields && analysis.missing_fields.length > 0 && (
+               <div className="bg-white/50 dark:bg-black/20 p-4 rounded border border-amber-200/50">
+                 <h4 className="font-semibold text-sm mb-2 uppercase tracking-wider text-amber-900/70 dark:text-amber-100/70">Missing Required Fields</h4>
+                 <ul className="list-disc pl-5 space-y-1">
+                   {analysis.missing_fields.map((f, i) => (
+                     <li key={i} className="text-sm font-mono text-amber-900 dark:text-amber-300">{f}</li>
+                   ))}
+                 </ul>
+               </div>
+             )}
+          </div>
+        ) : analysis ? (
+          <div className="bg-card border rounded-lg shadow-sm overflow-hidden">
+            <Accordion type="multiple" className="w-full" defaultValue={["fmea", "summary"]}>
+              
+              <AccordionItem value="summary" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  Report Summary & Conclusion
+                </AccordionTrigger>
+                <AccordionContent className="px-6 pb-6 text-sm text-card-foreground leading-relaxed border-t pt-4">
+                  <div className="grid gap-6">
+                    <div>
+                      <h4 className="font-semibold text-muted-foreground uppercase tracking-wider text-xs mb-2">Report Summary</h4>
+                      <p>{analysis.report_summary || "No summary provided."}</p>
+                    </div>
+                    <div>
+                      <h4 className="font-semibold text-muted-foreground uppercase tracking-wider text-xs mb-2">Conclusion</h4>
+                      <p>{analysis.conclusion || "No conclusion provided."}</p>
+                    </div>
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+
+              <div className="w-full h-px bg-border"></div>
+
+              <AccordionItem value="issue" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  Issue & Phenomena
+                </AccordionTrigger>
+                <AccordionContent className="px-6 pb-6 text-sm border-t pt-4">
+                  <div className="grid gap-6">
+                    <div>
+                      <h4 className="font-semibold text-muted-foreground uppercase tracking-wider text-xs mb-2">Issue Description</h4>
+                      <p className="p-4 bg-muted/30 rounded border">{analysis.issue_description || "Not available"}</p>
+                    </div>
+                    <div>
+                      <h4 className="font-semibold text-muted-foreground uppercase tracking-wider text-xs mb-2">Failure Phenomena</h4>
+                      <p className="p-4 bg-muted/30 rounded border">{analysis.failure_phenomena || "Not available"}</p>
+                    </div>
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+              
+              <div className="w-full h-px bg-border"></div>
+
+              <AccordionItem value="suspected" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  Suspected Components
+                </AccordionTrigger>
+                <AccordionContent className="px-6 pb-6 text-sm border-t pt-4">
+                  {analysis.suspected_components && analysis.suspected_components.length > 0 ? (
+                    <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {analysis.suspected_components.map((comp, i) => (
+                        <li key={i} className="p-3 bg-muted/50 rounded border flex items-center gap-3 font-medium">
+                          <div className="w-2 h-2 rounded-full bg-primary" />
+                          {comp}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-muted-foreground">No suspected components identified.</p>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+
+              <div className="w-full h-px bg-border"></div>
+
+              <AccordionItem value="fmea" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  FMEA Risk Assessment
+                </AccordionTrigger>
+                <AccordionContent className="px-0 pb-0 border-t pt-0">
+                  {analysis.fmea_scores && analysis.fmea_scores.length > 0 ? (
+                    <Table>
+                      <TableHeader className="bg-muted/50">
+                        <TableRow>
+                          <TableHead className="font-semibold text-xs tracking-wider uppercase text-muted-foreground pl-6">Component</TableHead>
+                          <TableHead className="font-semibold text-xs tracking-wider uppercase text-muted-foreground">Failure Mode</TableHead>
+                          <TableHead className="font-semibold text-xs tracking-wider uppercase text-muted-foreground text-center">SEV</TableHead>
+                          <TableHead className="font-semibold text-xs tracking-wider uppercase text-muted-foreground text-center">OCC</TableHead>
+                          <TableHead className="font-semibold text-xs tracking-wider uppercase text-muted-foreground text-center">DET</TableHead>
+                          <TableHead className="font-semibold text-xs tracking-wider uppercase text-muted-foreground text-center pr-6">RPN</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {analysis.fmea_scores.map((score, idx) => {
+                          const isRed = score.rpn > 200;
+                          const isAmber = score.rpn >= 100 && score.rpn <= 200;
+                          const isGreen = score.rpn < 100;
+                          
+                          let rpnClass = "";
+                          if (isRed) rpnClass = "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400 font-bold";
+                          else if (isAmber) rpnClass = "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 font-bold";
+                          else rpnClass = "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400 font-bold";
+
+                          return (
+                            <TableRow key={idx}>
+                              <TableCell className="pl-6 font-medium">{score.component}</TableCell>
+                              <TableCell>{score.failure_mode}</TableCell>
+                              <TableCell className="text-center">{score.severity}</TableCell>
+                              <TableCell className="text-center">{score.occurrence}</TableCell>
+                              <TableCell className="text-center">{score.detection}</TableCell>
+                              <TableCell className="pr-6 text-center">
+                                <div className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md min-w-[3rem] \${rpnClass}`}>
+                                  {score.rpn}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <div className="px-6 py-4 text-muted-foreground text-sm">No FMEA scores available.</div>
+                  )}
+                  {(analysis as any).risk_assessment && (
+                    <div className="p-6 bg-muted/20 border-t">
+                      <h4 className="font-semibold text-muted-foreground uppercase tracking-wider text-xs mb-2">Overall Risk Assessment</h4>
+                      <p className="text-sm">{(analysis as any).risk_assessment}</p>
+                    </div>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+
+              <div className="w-full h-px bg-border"></div>
+
+              <AccordionItem value="solutions" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  Proposed Solutions
+                </AccordionTrigger>
+                <AccordionContent className="px-6 pb-6 text-sm border-t pt-4">
+                  {analysis.solutions ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {analysis.solutions.immediate_fix && (
+                         <div className="p-4 border rounded bg-card">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Immediate Fix</div>
+                            <p>{analysis.solutions.immediate_fix}</p>
+                         </div>
+                      )}
+                      {analysis.solutions.root_cause_fix && (
+                         <div className="p-4 border rounded bg-card">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Root Cause Fix</div>
+                            <p>{analysis.solutions.root_cause_fix}</p>
+                         </div>
+                      )}
+                      {analysis.solutions.preventive_action && (
+                         <div className="p-4 border rounded bg-card">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Preventive Action</div>
+                            <p>{analysis.solutions.preventive_action}</p>
+                         </div>
+                      )}
+                      {analysis.solutions.responsibility && (
+                         <div className="p-4 border rounded bg-card">
+                            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Responsibility</div>
+                            <p>{analysis.solutions.responsibility}</p>
+                         </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground">No solutions proposed.</p>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+              
+              <div className="w-full h-px bg-border"></div>
+              
+              <AccordionItem value="whys" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  5 Whys Analysis
+                </AccordionTrigger>
+                <AccordionContent className="px-6 pb-6 text-sm border-t pt-4">
+                   {(analysis as any).five_whys && (analysis as any).five_whys.length > 0 ? (
+                     <div className="space-y-3">
+                       {(analysis as any).five_whys.map((why: string, i: number) => (
+                         <div key={i} className="flex gap-4 p-4 bg-muted/30 rounded border items-start">
+                           <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm flex-shrink-0">
+                             {i + 1}
+                           </div>
+                           <p className="pt-1.5">{why}</p>
+                         </div>
+                       ))}
+                     </div>
+                   ) : (
+                     <p className="text-muted-foreground">No 5 Whys analysis available.</p>
+                   )}
+                </AccordionContent>
+              </AccordionItem>
+
+              <div className="w-full h-px bg-border"></div>
+
+              <AccordionItem value="fta" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  Fault Tree Analysis (FTA)
+                </AccordionTrigger>
+                <AccordionContent className="px-6 pb-6 text-sm border-t pt-4">
+                  {(analysis as any).fta_tree ? (
+                    <div className="p-4 bg-muted/30 rounded border whitespace-pre-wrap font-mono text-xs overflow-x-auto">
+                      {typeof (analysis as any).fta_tree === 'string' 
+                        ? (analysis as any).fta_tree 
+                        : JSON.stringify((analysis as any).fta_tree, null, 2)}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground">No FTA tree available.</p>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+
+              <div className="w-full h-px bg-border"></div>
+
+              <AccordionItem value="fishbone" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  Fishbone Analysis
+                </AccordionTrigger>
+                <AccordionContent className="px-6 pb-6 text-sm border-t pt-4">
+                  {(analysis as any).fishbone ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {Object.entries((analysis as any).fishbone).map(([category, items]: [string, any], idx) => (
+                        <div key={idx} className="p-4 border rounded bg-card">
+                          <h4 className="font-semibold text-muted-foreground uppercase tracking-wider text-xs mb-2 border-b pb-2">{category}</h4>
+                          {Array.isArray(items) ? (
+                            <ul className="list-disc pl-4 space-y-1">
+                              {items.map((item: string, i: number) => (
+                                <li key={i} className="text-sm">{item}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-sm">{String(items)}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground">No Fishbone analysis available.</p>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+
+              <div className="w-full h-px bg-border"></div>
+
+              <AccordionItem value="justification" className="border-b-0">
+                <AccordionTrigger className="px-6 py-4 hover:bg-muted/30 hover:no-underline font-semibold text-base uppercase tracking-wider">
+                  Warranty Decision Justification
+                </AccordionTrigger>
+                <AccordionContent className="px-6 pb-6 text-sm border-t pt-4">
+                  {(analysis as any).warranty_decision_justification ? (
+                    <p className="p-4 bg-muted/30 rounded border leading-relaxed">
+                      {(analysis as any).warranty_decision_justification}
+                    </p>
+                  ) : (
+                    <p className="text-muted-foreground">No justification provided.</p>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+
+            </Accordion>
+          </div>
+        ) : null}
+
+      </div>
+    </Layout>
+  );
+}

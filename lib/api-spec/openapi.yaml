@@ -3,20 +3,21 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Automotive Warranty Pre-Analysis API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: cases
+    description: Warranty case operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +25,117 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /upload:
+    post:
+      operationId: uploadPpt
+      tags: [cases]
+      summary: Upload dealer PPT file (multipart/form-data with 'file' field)
+      responses:
+        "200":
+          description: Upload successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "400":
+          description: Upload failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /analyze/{case_id}:
+    post:
+      operationId: analyzeCase
+      tags: [cases]
+      summary: Run AI analysis on a case
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Analysis complete
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisResult"
+        "404":
+          description: Case not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cases:
+    get:
+      operationId: listCases
+      tags: [cases]
+      summary: List all warranty cases
+      responses:
+        "200":
+          description: List of cases
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CaseSummary"
+
+  /case/{case_id}:
+    get:
+      operationId: getCase
+      tags: [cases]
+      summary: Get full case details
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Case details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseDetail"
+        "404":
+          description: Case not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /download/{case_id}:
+    get:
+      operationId: downloadPpt
+      tags: [cases]
+      summary: Download the generated pre-analysis PPT
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: PPT file stream
+          content:
+            application/vnd.openxmlformats-officedocument.presentationml.presentation:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Case not found or not analyzed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +143,158 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    UploadResponse:
+      type: object
+      properties:
+        case_id:
+          type: string
+        vin:
+          type: string
+        dealer_name:
+          type: string
+        message:
+          type: string
+      required: [case_id, message]
+
+    AnalysisResult:
+      type: object
+      properties:
+        case_id:
+          type: string
+        warranty_decision:
+          type: string
+          enum: [Valid, "Not Valid", "Requires Inspection"]
+        confidence_level:
+          type: integer
+          minimum: 0
+          maximum: 100
+        warranty_score:
+          type: number
+        issue_description:
+          type: string
+        failure_phenomena:
+          type: string
+        suspected_components:
+          type: array
+          items:
+            type: string
+        fmea_scores:
+          type: array
+          items:
+            $ref: "#/components/schemas/FmeaScore"
+        solutions:
+          $ref: "#/components/schemas/Solutions"
+        conclusion:
+          type: string
+        report_summary:
+          type: string
+        insufficient_data:
+          type: boolean
+        missing_fields:
+          type: array
+          items:
+            type: string
+        ai_response:
+          type: object
+          additionalProperties: true
+      required: [case_id, warranty_decision, confidence_level]
+
+    FmeaScore:
+      type: object
+      properties:
+        component:
+          type: string
+        failure_mode:
+          type: string
+        severity:
+          type: integer
+        occurrence:
+          type: integer
+        detection:
+          type: integer
+        rpn:
+          type: integer
+        category:
+          type: string
+      required: [component, failure_mode, severity, occurrence, detection, rpn]
+
+    Solutions:
+      type: object
+      properties:
+        immediate_fix:
+          type: string
+        root_cause_fix:
+          type: string
+        preventive_action:
+          type: string
+        responsibility:
+          type: string
+
+    CaseSummary:
+      type: object
+      properties:
+        case_id:
+          type: string
+        vin:
+          type: string
+        dealer_name:
+          type: string
+        location:
+          type: string
+        report_date:
+          type: string
+        km:
+          type: string
+        status:
+          type: string
+        warranty_decision:
+          type: string
+        confidence_level:
+          type: integer
+        warranty_score:
+          type: number
+        created_at:
+          type: string
+      required: [case_id, status]
+
+    CaseDetail:
+      type: object
+      properties:
+        case_id:
+          type: string
+        vin:
+          type: string
+        dealer_name:
+          type: string
+        location:
+          type: string
+        report_date:
+          type: string
+        km:
+          type: string
+        registration:
+          type: string
+        status:
+          type: string
+        created_at:
+          type: string
+        dtc_codes:
+          type: string
+        verbatim:
+          type: string
+        images_count:
+          type: integer
+        batch_code:
+          type: string
+        analysis:
+          $ref: "#/components/schemas/AnalysisResult"
+      required: [case_id, status]
+
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+      required: [detail]

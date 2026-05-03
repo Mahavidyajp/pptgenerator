@@ -1,0 +1,33 @@
+1. Why the Diagrams and Data are Missing
+The current state of your case-detail.tsx and the backend logic suggests that the AI agent has fixed the navigation errors (the ${id} issue), but the actual generation logic for the visual diagrams hasn't been triggered or saved to the database yet.
+
+5 Whys / Fishbone: These require a specific secondary call to the LLM (Claude/GPT) to structure the "Issue Description" into a root-cause format. Currently, the UI is just showing placeholders because the database fields for these specific analyses are likely null.
+
+FTA (Fault Tree): This usually requires a Mermaid.js or SVG rendering component. If the code only has the header but no rendering logic, the tree won't appear even if the data exists.
+
+2. Improving PPT Structure and Professionalism
+If the exported PPT feels unaligned or unprofessional, it’s likely using a basic pptxgenjs implementation with default settings. To make it "Professional Grade," the following needs to be updated in your export logic:
+
+Master Slides: Define a corporate template instead of generating blank white slides.
+
+Auto-Layout: Use grid coordinates to ensure the "Decision Overview" and "RPN Tables" don't overlap.
+
+Alignment: The data seen in your screenshot (e.g., "Critical risk identified") needs to be mapped to specific text boxes rather than one big "Summary" block.
+
+How to Fix This (Prompt for your Replit Agent)
+Copy and paste this into your Replit Agent chat to force the generation of the missing data and fix the professional styling:
+
+"The Case Detail page is missing the 5 Whys, Fishbone, and FTA data. Please update the analysis workflow to:
+
+Generate Root Cause Data: Ensure the AI populates the five_whys, fishbone_data, and fault_tree_json fields in the database during the analysis phase.
+
+Render Diagrams: Use a library like Mermaid.js to actually display the Fishbone and FTA trees in the UI.
+
+Professional PPT: Update the PPT generation logic to use a structured layout with a title slide, a dedicated FMEA table slide, and professional alignment. Ensure the 'Warranty Decision Justification' is filled based on the final analysis."
+
+Immediate Manual Check
+Check the Database: Click the Database tab in Replit.
+
+Look at your cases table.
+
+Check if the columns for five_whys or fishbone contain text. If they are empty, the issue is in the Analysis Script; if they have text but the screen is blank, the issue is in the Frontend Display.

@@ -120,7 +120,7 @@ export default function CaseDetail() {
           <div className="bg-card border rounded-lg p-6 shadow-sm flex flex-col justify-center">
              <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Decision Overview</div>
              <div className="flex items-center justify-between mb-4">
-                <DecisionBadge decision={caseDetail.status === 'Analyzed' ? analysis?.warranty_decision : 'Pending'} />
+                <DecisionBadge decision={caseDetail.status?.toLowerCase() === 'analyzed' ? analysis?.warranty_decision : 'Pending'} />
              </div>
              {analysis && (
                <ConfidenceMeter confidence={analysis.confidence_level} />
@@ -327,15 +327,35 @@ export default function CaseDetail() {
                 </AccordionTrigger>
                 <AccordionContent className="px-6 pb-6 text-sm border-t pt-4">
                    {(analysis as any).five_whys && (analysis as any).five_whys.length > 0 ? (
-                     <div className="space-y-3">
-                       {(analysis as any).five_whys.map((why: string, i: number) => (
-                         <div key={i} className="flex gap-4 p-4 bg-muted/30 rounded border items-start">
-                           <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm flex-shrink-0">
-                             {i + 1}
+                     <div className="space-y-6">
+                       {(analysis as any).five_whys.map((item: { root_cause?: string; chain?: string[] } | string, i: number) => {
+                         if (typeof item === "string") {
+                           return (
+                             <div key={i} className="flex gap-4 p-4 bg-muted/30 rounded border items-start">
+                               <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm flex-shrink-0">{i + 1}</div>
+                               <p className="pt-1.5">{item}</p>
+                             </div>
+                           );
+                         }
+                         return (
+                           <div key={i} className="border rounded-lg overflow-hidden">
+                             <div className="px-4 py-3 bg-primary/10 border-b">
+                               <span className="text-xs font-semibold uppercase tracking-wider text-primary">Root Cause {i + 1}</span>
+                               <p className="font-semibold mt-1">{item.root_cause}</p>
+                             </div>
+                             <div className="divide-y">
+                               {(item.chain || []).map((step: string, j: number) => (
+                                 <div key={j} className="flex gap-4 px-4 py-3 items-start">
+                                   <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center font-bold text-xs text-muted-foreground flex-shrink-0 mt-0.5">
+                                     {j + 1}
+                                   </div>
+                                   <p className="text-sm leading-relaxed">{step}</p>
+                                 </div>
+                               ))}
+                             </div>
                            </div>
-                           <p className="pt-1.5">{why}</p>
-                         </div>
-                       ))}
+                         );
+                       })}
                      </div>
                    ) : (
                      <p className="text-muted-foreground">No 5 Whys analysis available.</p>

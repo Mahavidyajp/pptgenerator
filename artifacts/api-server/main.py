@@ -135,14 +135,17 @@ def analyze_case(case_id: str, db: Session = Depends(get_db)):
         "warranty_score": ai_result.get("warranty_score"),
         "issue_description": ai_result.get("issue_description"),
         "failure_phenomena": ai_result.get("failure_phenomena"),
+        "fta_tree": ai_result.get("fta_tree"),
+        "fishbone": ai_result.get("fishbone"),
+        "five_whys": ai_result.get("five_whys", []),
         "suspected_components": ai_result.get("suspected_components", []),
+        "risk_assessment": ai_result.get("risk_assessment"),
         "fmea_scores": ai_result.get("fmea_scores", []),
         "solutions": ai_result.get("solutions", {}),
         "conclusion": ai_result.get("conclusion"),
         "report_summary": ai_result.get("report_summary"),
         "insufficient_data": ai_result.get("insufficient_data", False),
         "missing_fields": ai_result.get("missing_fields", []),
-        "ai_response": ai_result,
     }
     return result
 
@@ -200,14 +203,17 @@ def get_case(case_id: str, db: Session = Depends(get_db)):
             "warranty_score": analysis.warranty_score if analysis else None,
             "issue_description": ai.get("issue_description") if ai else None,
             "failure_phenomena": ai.get("failure_phenomena") if ai else None,
+            "fta_tree": ai.get("fta_tree") if ai else None,
+            "fishbone": ai.get("fishbone") if ai else None,
+            "five_whys": ai.get("five_whys", []) if ai else [],
             "suspected_components": ai.get("suspected_components", []) if ai else [],
+            "risk_assessment": ai.get("risk_assessment") if ai else None,
             "fmea_scores": ai.get("fmea_scores", []) if ai else [],
             "solutions": ai.get("solutions", {}) if ai else {},
             "conclusion": ai.get("conclusion") if ai else None,
             "report_summary": ai.get("report_summary") if ai else None,
             "insufficient_data": ai.get("insufficient_data", False) if ai else False,
             "missing_fields": ai.get("missing_fields", []) if ai else [],
-            "ai_response": ai,
         } if analysis else None,
     }
     return result

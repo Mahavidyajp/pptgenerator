@@ -41,7 +41,7 @@ export function ConfidenceMeter({ confidence }: { confidence?: number | null }) 
       <div className="w-24 h-2 rounded-full bg-secondary overflow-hidden">
         <div 
           className={`h-full ${colorClass} transition-all duration-500`} 
-          style={{ width: `\${confidence}%` }} 
+          style={{ width: `${confidence}%` }} 
         />
       </div>
       <span className="text-xs font-mono font-medium">{confidence}%</span>

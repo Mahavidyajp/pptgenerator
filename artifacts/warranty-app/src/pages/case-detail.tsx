@@ -31,7 +31,7 @@ export default function CaseDetail() {
 
   const handleDownload = () => {
     if (id) {
-      window.open(`/api/download/\${id}`, '_blank');
+      window.open(`/api/download/${id}`, '_blank');
     }
   };
 
@@ -258,7 +258,7 @@ export default function CaseDetail() {
                               <TableCell className="text-center">{score.occurrence}</TableCell>
                               <TableCell className="text-center">{score.detection}</TableCell>
                               <TableCell className="pr-6 text-center">
-                                <div className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md min-w-[3rem] \${rpnClass}`}>
+                                <div className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md min-w-[3rem] ${rpnClass}`}>
                                   {score.rpn}
                                 </div>
                               </TableCell>

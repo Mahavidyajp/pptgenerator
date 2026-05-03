@@ -72,7 +72,7 @@ export default function Upload() {
       setUploadProgress(100);
       toast({
         title: "Upload Successful",
-        description: `Case ID \${data.case_id} generated.`,
+        description: `Case ID ${data.case_id} generated.`,
       });
     } catch (err) {
       toast({
@@ -113,7 +113,7 @@ export default function Upload() {
 
   const handleDownload = () => {
     if (uploadResult?.case_id) {
-      window.open(`/api/download/\${uploadResult.case_id}`, '_blank');
+      window.open(`/api/download/${uploadResult.case_id}`, '_blank');
     }
   };
 
@@ -129,7 +129,7 @@ export default function Upload() {
           <CardContent className="pt-6">
             {!uploadResult ? (
               <div 
-                className={`border-2 border-dashed rounded-lg p-12 text-center transition-colors \${file ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'}`}
+                className={`border-2 border-dashed rounded-lg p-12 text-center transition-colors ${file ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'}`}
                 onDragOver={handleDragOver}
                 onDrop={handleDrop}
               >
@@ -229,7 +229,7 @@ export default function Upload() {
                   <div className="bg-card border rounded-lg overflow-hidden shadow-sm animate-in fade-in slide-in-from-bottom-4">
                     <div className="bg-muted px-6 py-4 border-b flex justify-between items-center">
                       <h4 className="font-semibold uppercase tracking-wider text-sm">Analysis Results</h4>
-                      <Link href={`/case/\${uploadResult.case_id}`}>
+                      <Link href={`/case/${uploadResult.case_id}`}>
                         <Button variant="outline" size="sm" data-testid="btn-view-details">
                           View Full Case Details
                         </Button>

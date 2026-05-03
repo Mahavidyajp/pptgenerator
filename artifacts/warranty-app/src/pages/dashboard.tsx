@@ -87,8 +87,8 @@ export default function Dashboard() {
                         <ConfidenceMeter confidence={c.confidence_level} />
                       </TableCell>
                       <TableCell className="text-right">
-                        <Link href={`/case/\${c.case_id}`}>
-                          <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100 transition-opacity" data-testid={`btn-view-case-\${c.case_id}`}>
+                        <Link href={`/case/${c.case_id}`}>
+                          <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100 transition-opacity" data-testid={`btn-view-case-${c.case_id}`}>
                             <ArrowRight className="w-4 h-4" />
                           </Button>
                         </Link>

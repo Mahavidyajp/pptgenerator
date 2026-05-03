@@ -125,6 +125,16 @@ def analyze_case(case_id: str, db: Session = Depends(get_db)):
     )
     db.add(analysis_row)
 
+    # Update case metadata with AI-extracted fields if parser missed them
+    if not case.vin and ai_result.get("vin"):
+        case.vin = ai_result["vin"]
+    if not case.dealer_name and ai_result.get("dealer_name"):
+        case.dealer_name = ai_result["dealer_name"]
+    if not case.report_date and ai_result.get("report_date"):
+        case.report_date = ai_result["report_date"]
+    if not case.km and ai_result.get("km"):
+        case.km = ai_result["km"]
+
     case.status = "analyzed"
     db.commit()
 
@@ -217,6 +227,25 @@ def get_case(case_id: str, db: Session = Depends(get_db)):
         } if analysis else None,
     }
     return result
+
+
+@app.get("/images/{case_id}")
+def get_images(case_id: str, db: Session = Depends(get_db)):
+    """Return resized thumbnail images for a case (max 8, JPEG base64)."""
+    from parser import make_thumbnail
+    case = db.query(Case).filter(Case.id == case_id).first()
+    if not case:
+        raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
+    extraction = db.query(Extraction).filter(Extraction.case_id == case_id).first()
+    if not extraction or not extraction.images_b64:
+        return {"images": []}
+    thumbs = []
+    for b64 in (extraction.images_b64 or [])[:8]:
+        try:
+            thumbs.append(make_thumbnail(b64, max_size=480))
+        except Exception:
+            pass
+    return {"images": thumbs, "count": len(thumbs)}
 
 
 @app.get("/download/{case_id}")

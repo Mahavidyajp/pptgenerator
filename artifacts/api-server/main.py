@@ -134,6 +134,8 @@ def analyze_case(case_id: str, db: Session = Depends(get_db)):
         case.report_date = ai_result["report_date"]
     if not case.km and ai_result.get("km"):
         case.km = ai_result["km"]
+    if not case.registration and ai_result.get("registration"):
+        case.registration = ai_result["registration"]
 
     case.status = "analyzed"
     db.commit()
@@ -265,10 +267,13 @@ def download_ppt(case_id: str, db: Session = Depends(get_db)):
         "vin": case.vin,
         "dealer_name": case.dealer_name,
         "report_date": case.report_date,
+        "km": case.km,
+        "registration": case.registration,
     }
     extraction_data = {
         "verbatim": extraction.verbatim if extraction else None,
         "dtc_codes": extraction.dtc_codes if extraction else None,
+        "batch_code": extraction.batch_code if extraction else None,
         "slide_texts": extraction.raw_slide_text if extraction else [],
     }
     images = extraction.images_b64 if extraction else []

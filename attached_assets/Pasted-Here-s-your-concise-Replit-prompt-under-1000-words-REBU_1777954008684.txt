@@ -1,0 +1,114 @@
+Here's your concise Replit prompt (under 1000 words):
+
+---
+
+**REBUILD: Automotive Warranty Pre-Analysis PPT Generator**
+
+Fix three critical problems in the existing project: (1) VIN/dealer/KM data not extracted from input PPT, (2) slides misaligned with text overflow, (3) FTA/Fishbone/5 Whys rendered as plain text instead of visual diagrams.
+
+---
+
+**PART 1 — FIX parser.py**
+
+Rewrite with multi-strategy extraction:
+
+**Strategy 1 — Regex across ALL slide text and table cells:**
+- VIN: `[A-HJ-NPR-Z0-9]{17}`
+- Registration: Indian format `[A-Z]{2}[0-9]{1,2}[A-Z]{1,2}[0-9]{4}`
+- KM: `\d{4,6}\s?(km|KM|kms)`
+- DTC codes: `[PUBC][0-9]{4}`
+- Dealer name: text following keywords "dealer", "workshop", "service centre"
+- Customer verbatim: text after "customer complaint", "verbatim", "concern"
+- Batch codes: numeric sequences near "batch" or "lot"
+- Dates: DD/MM/YYYY, YYYY-MM-DD patterns
+
+**Strategy 2 — Extract all table cell text** from every slide and run same regex patterns.
+
+**Strategy 3 — Claude Vision fallback:** For slides where text extraction yields no VIN or registration, pass slide images to Claude Vision API and ask it to extract VIN, registration, mileage, dealer name, and date.
+
+Return structured dict: `{vin, registration, dealer_name, km, delivery_date, customer_verbatim, dtc_codes, batch_codes, images, slide_texts}`
+
+---
+
+**PART 2 — ADD DIAGRAM IMAGE GENERATORS to generator.py**
+
+Install: `pip install matplotlib pillow`
+
+All diagrams must be rendered as PNG images using matplotlib and embedded into slides — NOT as plain text.
+
+**generate_fta_image(fta_data) → bytes**
+Draw a top-down tree on 1600×900px white canvas:
+- Top event: centered red rectangle (#C0392B), white bold text
+- Intermediate causes: amber rectangles (#E67E22), connected with lines and AND-gate symbols
+- Root causes: light grey ovals, dark text
+- Draw connector lines between all levels top-to-bottom
+- Legend bottom-right: Red=Top Event, Amber=Intermediate, Grey=Root Cause
+- Return PNG bytes
+
+**generate_fishbone_image(fishbone_data) → bytes**
+Classic Ishikawa diagram on 1800×1000px white canvas:
+- Horizontal spine ending in right arrowhead pointing to red "Effect" box
+- 6 angled bones at ~45°: Material, Method, Machine (upper), Man, Environment, Measurement (lower)
+- Sub-cause text lines branching off each bone
+- Each category box a different accent color
+- Title: "Fishbone Cause & Effect Diagram" at top center
+- Return PNG bytes
+
+**generate_5whys_image(five_whys_data) → bytes**
+Vertical flowchart per chain on 1400×1000px canvas; place chains side by side:
+- 5 stacked boxes per chain with downward arrows
+- Why 1: light blue (#2980B9), progressively darker blues for Why 2–4
+- Why 5 / Root Cause: deep red (#C0392B), labeled "Root Cause"
+- Divider line between chains, title spanning full width
+- Return PNG bytes
+
+**generate_fmea_image(fmea_data) → bytes**
+Styled table on 1800×700px canvas:
+- Header row: navy (#1E2761) background, white bold text
+- Columns: Component | Failure Mode | S | O | D | RPN | Category
+- RPN cells color-coded: Green <100, Amber 100–200, Red >200
+- Alternating white/light-grey rows
+- Return PNG bytes
+
+To embed any PNG into a slide:
+```python
+from io import BytesIO
+img_stream = BytesIO(img_bytes)
+slide.shapes.add_picture(img_stream, Inches(left), Inches(top), Inches(width), Inches(height))
+```
+
+---
+
+**PART 3 — LAYOUT RULES (apply to every slide)**
+
+- Slide size: 13.33 × 7.5 inches
+- Header bar: left=0, top=0, width=13.33in, height=1.1in — navy (#1E2761) fill, white bold title 24pt
+- Content area starts at top=1.2in, minimum margin 0.3in from all edges
+- Two-column: left col left=0.4in width=5.8in | right col left=6.5in width=6.4in
+- Three-column: each 3.9in wide with 0.2in gap
+- Never place text box wider than 12.7in
+- Set explicit height on all text boxes to prevent overflow
+
+---
+
+**PART 4 — SLIDE CONTENT FIXES**
+
+- **Slide 1 (Cover):** White data panel center showing VIN, Case ID, Dealer, Registration, KM, Date. Decision badge colored green/amber/red. If confidence <60% or RPN >200 add red alert bar at bottom.
+- **Slide 3 (Photos):** Extract up to 6 images from dealer PPT, lay in 3×2 grid. Fill empty cells with grey placeholder labeled "No Photo."
+- **Slide 5 (FTA):** Embed `generate_fta_image()` output centered — no plain text.
+- **Slide 6 (Fishbone):** Embed `generate_fishbone_image()` output centered — no plain text.
+- **Slide 7 (5 Whys):** Embed `generate_5whys_image()` output centered — no plain text.
+- **Slide 9 (FMEA):** Embed `generate_fmea_image()` output — do NOT use a native python-pptx table.
+- **All slides:** If VIN is still N/A after all extraction strategies, show red warning text on Slide 1: "⚠ VIN not found — manual entry required."
+
+---
+
+**PART 5 — VALIDATION**
+
+After rebuild, test with existing case F14833E8 and confirm:
+1. Delhi registration DL9CBK4431 appears on Slide 1
+2. Slide 3 shows actual dealer photos in grid layout
+3. Slides 5, 6, 7 show rendered diagram images — not text
+4. Slide 9 shows color-coded FMEA image
+5. No text overflows on any slide
+6. All 12 slides generate without errors

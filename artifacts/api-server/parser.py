@@ -49,16 +49,34 @@ def extract_ppt(file_bytes: bytes) -> dict:
                 except Exception:
                     pass
 
-    # Try structured keyword-based extraction first
+    # Strategy 1 & 2 — regex across all text + table cells
     slide0 = slide_texts[0] if slide_texts else ""
-    vin         = _find_vin(all_text)
-    dealer      = _extract_field(slide0, all_text, ["dealer", "dealership", "workshop", "service centre", "service center"])
-    date        = _find_date(all_text) or _extract_field(slide0, all_text, ["date", "report date", "inspection date"])
-    km          = _find_km(all_text) or _extract_field(slide0, all_text, ["km", "mileage", "odometer", "kilometers"])
-    registration = _extract_field(slide0, all_text, ["registration", "reg no", "reg #", "reg.", "plate"])
-    verbatim    = _extract_field(slide0, all_text, ["customer verbatim", "customer complaint", "complaint", "verbatim", "concern"])
-    dtc_codes   = _extract_dtc_codes(all_text)
-    batch_code  = _extract_batch_code(all_text)
+    vin          = _find_vin(all_text)
+    registration = _find_indian_reg(all_text) or _extract_field(slide0, all_text, ["registration", "reg no", "reg #", "reg.", "plate"])
+    dealer       = _extract_field(slide0, all_text, ["dealer", "dealership", "workshop", "service centre", "service center"])
+    date         = _find_date(all_text) or _extract_field(slide0, all_text, ["date", "report date", "inspection date"])
+    km           = _find_km(all_text) or _extract_field(slide0, all_text, ["km", "mileage", "odometer", "kilometers"])
+    verbatim     = _extract_field(slide0, all_text, ["customer verbatim", "customer complaint", "complaint", "verbatim", "concern"])
+    dtc_codes    = _extract_dtc_codes(all_text)
+    batch_code   = _extract_batch_code(all_text)
+
+    # Strategy 3 — Claude Vision fallback when key fields are missing
+    needs_vision = not vin or not registration or not dealer or not km
+    if needs_vision and images:
+        try:
+            vision = claude_vision_extract(images[:6], slide_texts)
+            if vision.get("vin") and not vin:
+                vin = vision["vin"]
+            if vision.get("registration") and not registration:
+                registration = vision["registration"]
+            if vision.get("dealer_name") and not dealer:
+                dealer = vision["dealer_name"]
+            if vision.get("km") and not km:
+                km = vision["km"]
+            if vision.get("report_date") and not date:
+                date = vision["report_date"]
+        except Exception:
+            pass
 
     return {
         "vin": vin,
@@ -74,6 +92,14 @@ def extract_ppt(file_bytes: bytes) -> dict:
         "slides_count": len(prs.slides),
         "images_count": len(images),
     }
+
+
+def _find_indian_reg(text: str) -> Optional[str]:
+    """Indian vehicle registration: DL9CBK4431, MH12AB1234, etc."""
+    m = re.search(r'\b([A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{3,4})\b', text, re.IGNORECASE)
+    if m:
+        return m.group(1).upper()
+    return None
 
 
 def _find_vin(text: str) -> Optional[str]:
@@ -155,6 +181,55 @@ def _extract_batch_code(text: str) -> Optional[str]:
             if val:
                 return val
     return None
+
+
+def claude_vision_extract(images_b64: list, slide_texts: list) -> dict:
+    """
+    Claude Vision fallback: ask Claude to extract VIN, registration, dealer,
+    km and date from slide images when regex-based extraction found nothing.
+    """
+    try:
+        import os, anthropic, json
+        base_url = os.environ.get("AI_INTEGRATIONS_ANTHROPIC_BASE_URL")
+        api_key  = os.environ.get("AI_INTEGRATIONS_ANTHROPIC_API_KEY", "dummy")
+        client   = anthropic.Anthropic(base_url=base_url, api_key=api_key)
+
+        content = []
+        # Add slide text context
+        text_ctx = "\n".join(slide_texts[:6])
+        content.append({"type": "text",
+                         "text": f"Slide text content:\n{text_ctx}\n\nNow examine the following images from the dealer PPT and extract:"})
+        # Add up to 6 images
+        for b64 in images_b64[:6]:
+            content.append({
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/png", "data": b64}
+            })
+        content.append({
+            "type": "text",
+            "text": (
+                "Return ONLY a JSON object with these keys (null if not found):\n"
+                "- vin: 17-character VIN number\n"
+                "- registration: vehicle registration plate (e.g. DL9CBK4431)\n"
+                "- dealer_name: dealer or workshop name/code\n"
+                "- km: odometer reading with unit\n"
+                "- report_date: date in YYYY-MM-DD format\n"
+                "Look carefully at any documents, dashboards, or labels in the images.\n"
+                "Return ONLY valid JSON, no explanation."
+            )
+        })
+
+        msg = client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=512,
+            messages=[{"role": "user", "content": content}]
+        )
+        raw = msg.content[0].text.strip()
+        if raw.startswith("```"):
+            raw = "\n".join(raw.split("\n")[1:]).rstrip("`").strip()
+        return json.loads(raw)
+    except Exception:
+        return {}
 
 
 def make_thumbnail(b64: str, max_size: int = 480) -> str:

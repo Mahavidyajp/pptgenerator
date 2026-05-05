@@ -17,6 +17,7 @@ Analyze everything provided and return a JSON object with EXACTLY these keys:
 
 METADATA (extract from any text or image in the slides):
 - vin: string or null — 17-character vehicle VIN. Look carefully in all images for this.
+- registration: string or null — Vehicle registration/license plate (e.g. DL9CBK4431). Look at vehicle photos carefully.
 - dealer_name: string or null — Dealer name or code extracted from any slide text or image.
 - report_date: string or null — Date in YYYY-MM-DD format extracted from slides/images.
 - km: string or null — Odometer/mileage reading with units (e.g. "45000 km") from slides/images.

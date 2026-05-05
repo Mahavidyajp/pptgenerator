@@ -1,4 +1,4 @@
-"""PPT parser - extracts text and images from dealer pre-escalation PPT files."""
+"""PPT parser — extracts text and images from dealer pre-escalation PPT files."""
 import io
 import re
 import base64
@@ -13,12 +13,14 @@ def extract_ppt(file_bytes: bytes) -> dict:
     except Exception as e:
         raise ValueError(f"Failed to parse PPT file: {str(e)}")
 
-    slide_texts = []
-    images = []
-    all_text = ""
+    slide_texts  = []
+    images       = []
+    image_labels = []
+    all_text     = ""
 
     for slide in prs.slides:
         parts = []
+        # Grab full text from all text frames (paragraphs + runs)
         for shape in slide.shapes:
             if shape.has_text_frame:
                 for para in shape.text_frame.paragraphs:
@@ -36,6 +38,9 @@ def extract_ppt(file_bytes: bytes) -> dict:
         slide_texts.append(slide_text)
         all_text += "\n" + slide_text
 
+        # Derive a slide label for photo attribution
+        slide_label = _slide_title(parts)
+
         for shape in slide.shapes:
             if shape.shape_type == 13:
                 try:
@@ -46,18 +51,29 @@ def extract_ppt(file_bytes: bytes) -> dict:
                     out = io.BytesIO()
                     img.save(out, format="PNG")
                     images.append(base64.b64encode(out.getvalue()).decode("utf-8"))
+                    image_labels.append(slide_label or f"Photo {len(images)}")
                 except Exception:
                     pass
 
     # Strategy 1 & 2 — regex across all text + table cells
-    slide0 = slide_texts[0] if slide_texts else ""
+    slide0       = slide_texts[0] if slide_texts else ""
     vin          = _find_vin(all_text)
-    registration = _find_indian_reg(all_text) or _extract_field(slide0, all_text, ["registration", "reg no", "reg #", "reg.", "plate"])
-    dealer       = _extract_field(slide0, all_text, ["dealer", "dealership", "workshop", "service centre", "service center"])
-    date         = _find_date(all_text) or _extract_field(slide0, all_text, ["date", "report date", "inspection date"])
-    km           = _find_km(all_text) or _extract_field(slide0, all_text, ["km", "mileage", "odometer", "kilometers"])
-    verbatim     = _extract_field(slide0, all_text, ["customer verbatim", "customer complaint", "complaint", "verbatim", "concern"])
-    dtc_codes    = _extract_dtc_codes(all_text)
+    registration = _find_indian_reg(all_text) or _extract_field(
+                       slide0, all_text,
+                       ["registration", "reg no", "reg #", "reg.", "plate"])
+    dealer       = _extract_field(slide0, all_text,
+                       ["dealer", "dealership", "workshop",
+                        "service centre", "service center"])
+    date         = _find_date(all_text) or _extract_field(
+                       slide0, all_text,
+                       ["date", "report date", "inspection date"])
+    km           = _find_km(all_text) or _extract_field(
+                       slide0, all_text,
+                       ["km", "mileage", "odometer", "kilometers"])
+    verbatim     = _extract_field(slide0, all_text,
+                       ["customer verbatim", "customer complaint",
+                        "complaint", "verbatim", "concern"])
+    dtc_codes    = _extract_dtc_codes(all_text)   # BUG 3 — clean DTC only
     batch_code   = _extract_batch_code(all_text)
 
     # Strategy 3 — Claude Vision fallback when key fields are missing
@@ -79,44 +95,65 @@ def extract_ppt(file_bytes: bytes) -> dict:
             pass
 
     return {
-        "vin": vin,
-        "dealer": dealer,
-        "date": date,
-        "km": km,
+        "vin":          vin,
+        "dealer":       dealer,
+        "date":         date,
+        "km":           km,
         "registration": registration,
-        "dtc_codes": dtc_codes,
-        "verbatim": verbatim,
-        "images": images,
-        "slide_texts": slide_texts,
-        "batch_code": batch_code,
+        "dtc_codes":    dtc_codes,
+        "verbatim":     verbatim,
+        "images":       images,
+        "image_labels": image_labels,
+        "slide_texts":  slide_texts,
+        "batch_code":   batch_code,
         "slides_count": len(prs.slides),
         "images_count": len(images),
     }
 
 
+# ── Field extractors ──────────────────────────────────────────────────────────
+
+def _slide_title(parts: list) -> Optional[str]:
+    """Return the first short, meaningful line from a slide as its title."""
+    SKIP_WORDS = {"BACKUP", "PHOTOS", "PHOTO", "CONCERN", "VIDEO"}
+    for part in parts[:5]:
+        line = part.strip()
+        if 4 <= len(line) <= 50:
+            words = line.split()
+            if len(words) <= 6 and not any(w.upper() in SKIP_WORDS for w in words):
+                clean = re.sub(r'\s+', ' ', line).strip()
+                if clean:
+                    return clean[:35]
+    return None
+
+
 def _find_indian_reg(text: str) -> Optional[str]:
     """Indian vehicle registration: DL9CBK4431, MH12AB1234, etc."""
-    m = re.search(r'\b([A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{3,4})\b', text, re.IGNORECASE)
+    m = re.search(r'\b([A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{3,4})\b',
+                  text, re.IGNORECASE)
     if m:
         return m.group(1).upper()
     return None
 
 
 def _find_vin(text: str) -> Optional[str]:
-    """VINs are exactly 17 chars: letters (no I,O,Q) and digits."""
-    pattern = r'\b([A-HJ-NPR-Z0-9]{17})\b'
-    m = re.search(pattern, text, re.IGNORECASE)
+    """VINs are exactly 17 chars: letters (no I,O,Q) and digits.
+    BUG 1 fix: also checks Chassis / Frame No prefixes."""
+    # Strict 17-char VIN
+    m = re.search(r'\b([A-HJ-NPR-Z0-9]{17})\b', text, re.IGNORECASE)
     if m:
         return m.group(1).upper()
-    # Also try keyword-prefixed shorter codes as fallback
-    m2 = re.search(r'(?i)vin\s*[:\-#]?\s*([A-HJ-NPR-Z0-9\-]{8,17})', text)
+    # Keyword-prefixed shorter codes (VIN, Chassis, Frame No)
+    m2 = re.search(
+        r'(?i)(?:vin|chassis(?:\s*no)?|frame\s*no|vehicle\s*id)\s*[:\-#]?\s*'
+        r'([A-HJ-NPR-Z0-9\-]{8,17})',
+        text)
     if m2:
         return m2.group(1).strip().upper()
     return None
 
 
 def _find_date(text: str) -> Optional[str]:
-    """Find dates in common formats."""
     patterns = [
         r'\b(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{4})\b',
         r'\b(\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2})\b',
@@ -131,12 +168,12 @@ def _find_date(text: str) -> Optional[str]:
 
 
 def _find_km(text: str) -> Optional[str]:
-    """Find mileage values like 45000 km or 45,000 kms."""
-    m = re.search(r'\b([\d,\.]+)\s*(?:km|kms|kilometers|kilometers|miles)\b', text, re.IGNORECASE)
+    m = re.search(
+        r'\b([\d,\.]+)\s*(?:km|kms|kilometers|miles)\b', text, re.IGNORECASE)
     if m:
-        val = m.group(1).replace(',', '').replace('.', '')
-        unit_match = re.search(r'(?:km|kms|kilometers|miles)', text[m.start():m.end()], re.IGNORECASE)
-        unit = unit_match.group(0) if unit_match else 'km'
+        unit_m = re.search(r'(?:km|kms|kilometers|miles)',
+                            text[m.start():m.end()], re.IGNORECASE)
+        unit = unit_m.group(0) if unit_m else "km"
         return f"{m.group(1)} {unit}"
     return None
 
@@ -148,7 +185,6 @@ def _extract_field(slide0: str, all_text: str, keywords: list) -> Optional[str]:
             m = re.search(pattern, text)
             if m:
                 val = m.group(1).strip()
-                # Clean up — remove trailing keywords that look like next field labels
                 val = re.split(r'\s{3,}|\t', val)[0].strip()
                 if val and 3 < len(val) < 80:
                     return val
@@ -156,16 +192,22 @@ def _extract_field(slide0: str, all_text: str, keywords: list) -> Optional[str]:
 
 
 def _extract_dtc_codes(text: str) -> Optional[str]:
-    patterns = [
-        r"\b[BCPU][0-9A-F]{4}\b",
-        r"\bDTC\s*[:\-]?\s*([A-Z0-9\s,]+)",
-        r"\bP[0-9]{4}\b",
-        r"\b[UBC][0-9]{4}\b",
-    ]
-    codes = []
-    for p in patterns:
-        codes.extend(re.findall(p, text, re.IGNORECASE))
-    cleaned = list({c.strip().upper() for c in codes if c.strip()})
+    """
+    BUG 3 fix — only extract real automotive DTC code patterns.
+    Standard format: P/B/C/U followed by exactly 4 hex digits.
+    Slide titles like 'DRIVE PULLEY' are now excluded.
+    """
+    # Strict DTC pattern only: [PBCU][0-9A-F]{4}
+    dtc_pattern = r'\b([PBCU][0-9A-F]{4})\b'
+    codes = set(re.findall(dtc_pattern, text, re.IGNORECASE))
+
+    # Also look for DTC-prefixed lines and extract codes from them
+    for line in text.split('\n'):
+        if re.search(r'(?i)\b(DTC|fault\s*code|error\s*code|diagnostic\s*trouble)\b',
+                     line):
+            codes.update(re.findall(dtc_pattern, line, re.IGNORECASE))
+
+    cleaned = sorted({c.upper() for c in codes if c.strip()})
     return ", ".join(cleaned) if cleaned else None
 
 
@@ -183,23 +225,23 @@ def _extract_batch_code(text: str) -> Optional[str]:
     return None
 
 
+# ── Claude Vision fallback ────────────────────────────────────────────────────
+
 def claude_vision_extract(images_b64: list, slide_texts: list) -> dict:
-    """
-    Claude Vision fallback: ask Claude to extract VIN, registration, dealer,
-    km and date from slide images when regex-based extraction found nothing.
-    """
+    """Ask Claude to extract VIN, registration, dealer, km, date from images."""
     try:
-        import os, anthropic, json
+        import os
+        import anthropic
+        import json
         base_url = os.environ.get("AI_INTEGRATIONS_ANTHROPIC_BASE_URL")
         api_key  = os.environ.get("AI_INTEGRATIONS_ANTHROPIC_API_KEY", "dummy")
         client   = anthropic.Anthropic(base_url=base_url, api_key=api_key)
 
         content = []
-        # Add slide text context
         text_ctx = "\n".join(slide_texts[:6])
         content.append({"type": "text",
-                         "text": f"Slide text content:\n{text_ctx}\n\nNow examine the following images from the dealer PPT and extract:"})
-        # Add up to 6 images
+                         "text": f"Slide text content:\n{text_ctx}\n\n"
+                                 "Now examine the following images from the dealer PPT and extract:"})
         for b64 in images_b64[:6]:
             content.append({
                 "type": "image",
@@ -207,16 +249,14 @@ def claude_vision_extract(images_b64: list, slide_texts: list) -> dict:
             })
         content.append({
             "type": "text",
-            "text": (
-                "Return ONLY a JSON object with these keys (null if not found):\n"
-                "- vin: 17-character VIN number\n"
-                "- registration: vehicle registration plate (e.g. DL9CBK4431)\n"
-                "- dealer_name: dealer or workshop name/code\n"
-                "- km: odometer reading with unit\n"
-                "- report_date: date in YYYY-MM-DD format\n"
-                "Look carefully at any documents, dashboards, or labels in the images.\n"
-                "Return ONLY valid JSON, no explanation."
-            )
+            "text": ("Return ONLY a JSON object with these keys (null if not found):\n"
+                     "- vin: 17-character VIN number\n"
+                     "- registration: vehicle registration plate (e.g. DL9CBK4431)\n"
+                     "- dealer_name: dealer or workshop name/code\n"
+                     "- km: odometer reading with unit\n"
+                     "- report_date: date in YYYY-MM-DD format\n"
+                     "Look carefully at any documents, dashboards, or labels in images.\n"
+                     "Return ONLY valid JSON, no explanation.")
         })
 
         msg = client.messages.create(
@@ -231,6 +271,8 @@ def claude_vision_extract(images_b64: list, slide_texts: list) -> dict:
     except Exception:
         return {}
 
+
+# ── Thumbnail helper ──────────────────────────────────────────────────────────
 
 def make_thumbnail(b64: str, max_size: int = 480) -> str:
     """Resize image to thumbnail and return as base64 JPEG."""

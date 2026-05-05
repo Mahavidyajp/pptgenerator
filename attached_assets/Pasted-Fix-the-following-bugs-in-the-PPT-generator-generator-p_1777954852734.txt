@@ -1,0 +1,37 @@
+Fix the following bugs in the PPT generator (generator.py) for the Automotive Warranty Pre-Analysis system:
+
+BUG 1 — VIN always shows "N/A"
+The parser is not extracting VIN from the dealer PPT. The dealer PPT stores vehicle info in slide 1 text blocks, not in a standard form field. Fix the parser to scan all text in slide 1 for patterns like "VIN", "Chassis", "Frame No" (case-insensitive) and extract the value on the same line or the next text run. If still not found, flag it as MISSING_VIN (not "N/A") and show a yellow warning badge on the cover slide, not a red one.
+BUG 2 — Dealer name and Report Date also show "N/A"
+Same root cause as VIN. The slide text extraction is only reading shape.text at top level. Fix it to iterate shape.text_frame.paragraphs and collect all runs. Then apply regex patterns to extract: dealer name (look for "Dealer", "Service Centre", "Workshop"), date (look for DD/MM/YYYY or Month DD YYYY formats), and mileage (look for "KM", "km", "Odometer").
+BUG 3 — DTC Codes field is populated with slide titles, not actual DTC codes
+On Slide 2 and Slide 12, the DTC field shows slide navigation labels like "DRIVE PULLEY", "BELT TENSIONER", "BACKUP PHOTOS" — these are slide titles from the dealer PPT, not DTC codes. Fix the parser to filter DTC codes using a regex pattern like [A-Z][0-9]{4} or look specifically for "DTC", "Fault Code", "Error Code" labels in the text. If no real DTC codes are found, display "No DTC codes detected" instead of dumping slide titles.
+BUG 4 — Slide 5 (FTA), Slide 6 (Fishbone), Slide 7 (5 Why), Slide 9 (FMEA) are rendered as images, not native PPT content
+These four slides contain a single large PICTURE shape filling the entire content area. This means the diagrams were rendered to PNG and inserted as images — losing editability. Fix this by building all four as native python-pptx shapes:
+
+FTA (Slide 5): Use addShape(RECTANGLE) nodes with addLine() connectors. Three levels: one top event box, two–three intermediate boxes, four–six root cause boxes. Color code: red fill for critical path, amber for contributing, light gray for eliminated.
+Fishbone (Slide 6): Draw as a native table with 6 rows (Material, Method, Machine, Man, Environment, Measurement) and 2 columns (Branch label | Causes). No image.
+5 Why (Slide 7): Use native text boxes per chain. Each chain is a numbered column with 5 rows. Use arrow shapes between rows.
+FMEA (Slide 9): Use addTable() with columns: Component, Failure Mode, S, O, D, RPN, Category. Color-fill the RPN cell: green fill ("70AD47") if RPN < 100, amber ("FFC000") if 100–200, red ("FF0000") if > 200.
+
+BUG 5 — Slide 2 content is disorganized and overflows the slide
+Slide 2 has a DTC box that is only 0.52 inches tall but contains 8 lines of text, causing severe overflow. The slide content summary box also runs content into the risk assessment section below. Fix by: splitting Slide 2 into proper sections with correct heights — Customer Verbatim box height minimum 1.2 inches, DTC box minimum 1.0 inch, Slide Content Summary removed entirely (it's internal parser data, not output content), Risk Assessment moved to Slide 8 where it belongs.
+BUG 6 — Slide 3 (photos) cuts off — last two images fall below the slide boundary
+The 6-photo grid places images at y=4.35" with height 2.85", which means the bottom edge is at 7.20" on a 7.50" slide — but there is a footer at 7.12", so the images are overlapping the footer. Fix by reducing each image height to 2.55" and the second row y-position to 4.10". Also add a label text box below each photo with the component name extracted from the dealer PPT slide title for that image.
+BUG 7 — Confidence is hardcoded at 42% and Warranty Score at 52.5
+These values are not being read from the Claude API JSON response correctly. Check that ai_engine.py is parsing data["confidence_level"] and data["warranty_score"] and passing them into generator.py. Add a fallback: if these fields are missing or null in the AI response, set confidence to 0 and flag the cover slide with "AI RESPONSE INCOMPLETE — rerun analysis".
+BUG 8 — Escalation banner always appears even when RPN is not > 200
+The red escalation banner on Slide 1 and the footer on Slide 9 say "ESCALATION REQUIRED — RPN > 200 detected" regardless of actual RPN values. Fix by computing max_rpn = max(item["rpn"] for item in fmea_scores) in generator.py and only rendering the escalation banner if max_rpn > 200 or confidence_level < 60. Otherwise render a green "Within Threshold" status bar.
+BUG 9 — Slide 12 summary has right column text truncated
+The "Suspected Components" field on Slide 12 shows only the first 60 characters. The text box width is 4.60" with autofit not enabled. Fix by setting text_frame.word_wrap = True and increasing the row height for that field to 0.50". Also the "DTC Codes" row in Slide 12 shows the same wrong slide-title data as Bug 3 — apply the same fix.
+BUG 10 — Slide 1 cover layout asymmetry
+The left panel fields (VIN, Registration, Case ID etc.) end at y=3.52" but the slide height is 7.50" — leaving over 3 inches empty on the left. The right panel warranty badge sits at y=1.55" and is only 2.90" tall. Fix by adding two more fields to the left panel: "Concern Code" (extracted from dealer PPT slide 1 header) and "Next Review Date" (auto-set to report date + 7 days). Also add a horizontal progress bar below the warranty score showing the score visually from 0–100 using two adjacent rectangles (filled and unfilled).
+
+After applying all fixes, validate the output PPT meets these checks before returning the download:
+
+No field shows literal "N/A" unless genuinely not present in source data — use specific missing-data labels instead
+No slide content overflows beyond y = 7.10" (reserve bottom 0.40" for footer)
+Slides 5, 6, 7, 9 contain zero PICTURE shapes — all content is native shapes
+FMEA table RPN cells are color-filled correctly based on actual values
+Escalation banner only appears when threshold is actually breached
+All six photos on Slide 3 have component name labels below them
